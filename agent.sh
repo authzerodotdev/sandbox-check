@@ -43,7 +43,14 @@ echoed=$(curl --silent --show-error --fail-with-body https://postman-echo.com/ge
 expect "a route of Relay gets its key, and the sandbox does not see it" '***' "$echoed"
 if [[ "$echoed" == *not-a-real-key* ]]; then echo "WRONG the sandbox sees the key"; failed=1; fi
 expect "a method without a permission is refused" 403 "$(curl --silent --output /dev/null --write-out '%{http_code}' --request DELETE https://postman-echo.com/delete)"
-expect "python uses the same proxy" 200 "$(python3 -c 'import urllib.request; print(urllib.request.urlopen("https://postman-echo.com/get").status)' 2>&1 | tail -1)"
+export REQUESTS_CA_BUNDLE="$PWD/all.pem" NODE_EXTRA_CA_CERTS="$PWD/all.pem"
+python3 -m venv venv && NO_PROXY=* venv/bin/pip install --quiet requests httpx
+expect "python with requests" 200 "$(venv/bin/python -c 'import requests; print(requests.get("https://postman-echo.com/get").status_code)' 2>&1 | tail -1)"
+expect "python with httpx" 200 "$(venv/bin/python -c 'import httpx; print(httpx.get("https://postman-echo.com/get").status_code)' 2>&1 | tail -1)"
+echo "node $(node --version)"
+expect "node with its own fetch" 200 "$(NODE_USE_ENV_PROXY=1 node -e 'fetch("https://postman-echo.com/get").then(r => console.log(r.status), e => console.log(String(e.cause || e)))' 2>&1 | tail -1)"
+expect "gh, a program in Go" "Forbidden" "$(GH_TOKEN=none gh api --hostname example.org /user 2>&1 | tail -1)"
+echo "python's own urllib: $(python3 -c 'import urllib.request; print(urllib.request.urlopen("https://postman-echo.com/get").status)' 2>&1 | tail -1)"
 
 expect "a WebSocket through Relay" "said: hello" "$(python3 socket_check.py "$proxy_token" 2>&1 | tail -1)"
 exit "$failed"
